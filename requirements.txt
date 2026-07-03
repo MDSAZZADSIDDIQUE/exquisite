@@ -1,0 +1,28 @@
+# EXQUISITE — pinned dependencies (Windows / CPU-first)
+# Versions reflect a verified install on Python 3.13 (Anaconda).
+# If a wheel is unavailable for your Python, relax the pin to the nearest
+# available version. CPU XGBoost (tree_method="hist") is preferred for stability.
+
+numpy==2.3.5
+pandas==2.3.3
+scipy==1.16.3
+scikit-learn==1.7.2
+xgboost==3.2.0
+imbalanced-learn==0.14.0
+shap==0.48.0
+matplotlib==3.10.6
+seaborn==0.13.2
+psutil==7.0.0
+PyYAML==6.0.3
+tqdm==4.67.1
+
+# Quantum-inspired sampler. If this fails to install, EXQUISITE automatically
+# falls back to a built-in pure-NumPy simulated-annealing QUBO solver.
+dwave-samplers==1.5.0
+
+# Optional convenience for QUBO construction (not required; qubo.py builds the
+# matrix directly with NumPy):
+# qubovert==1.2.5
+
+# Testing
+pytest==8.3.4

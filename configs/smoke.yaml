@@ -1,0 +1,55 @@
+# EXQUISITE — fast smoke configuration.
+# Tiny synthetic run to verify the whole pipeline end-to-end in seconds.
+#   python -m experiments.run_full_matrix --config configs/smoke.yaml
+# Merged on top of default.yaml.
+
+run:
+  name: exquisite_smoke
+  seeds: [0]
+
+data:
+  dataset: synthetic
+  csv_path: data/raw/edge_iiot_synthetic.csv
+  synthetic_fallback: true
+  synthetic_rows: 6000
+  max_rows: 6000
+  min_class_count: 20
+  # Identifier/leakage columns emitted by the synthetic generator.
+  drop_columns:
+    - frame.time
+    - ip.src_host
+    - ip.dst_host
+    - arp.src.proto_ipv4
+    - tcp.srcport
+    - tcp.dstport
+
+selection:
+  methods: [all_features, mi_topk, rfe, ga, pso, qubo]
+  target_k_grid: [5, 10]
+  qubo:
+    num_reads: 20
+    num_sweeps: 200
+  ga:
+    population: 10
+    generations: 6
+  pso:
+    particles: 10
+    iterations: 6
+
+model:
+  xgboost:
+    n_estimators: 60
+    max_depth: 4
+    early_stopping_rounds: 10
+
+benchmark:
+  latency_repeats: 5
+  single_flow_repeats: 20
+
+explain:
+  enabled: true
+  max_samples: 500
+  top_k_overlap: 8
+
+plots:
+  formats: [png]

@@ -1,0 +1,121 @@
+# EXQUISITE — master configuration.
+# Dataset-specific files (e.g. edge_iiot.yaml) and smoke.yaml are deep-merged
+# ON TOP of this file. CLI --set key.subkey=value overrides win last.
+
+run:
+  name: exquisite
+  seed: 42                 # base seed (single-run / explainability)
+  seeds: [42, 1337, 2026]  # seeds swept by the experiment matrix
+  out_dir: results
+
+data:
+  dataset: edge_iiot
+  csv_path: data/raw/edge_iiot.csv
+  # If the CSV is missing and this is true, a synthetic Edge-IIoTset-like
+  # dataset is generated so the pipeline is runnable end-to-end for testing.
+  synthetic_fallback: false
+  synthetic_rows: 40000
+
+  target_mode: multiclass        # multiclass | binary
+  multiclass_target_col: Attack_type
+  binary_target_col: Attack_label
+
+  max_rows: 200000               # final cap (memory-safe stratified subsample)
+  chunk_size: 100000             # rows per chunk during the two-pass load
+  min_class_count: 50            # drop ultra-rare classes below this count
+
+  # Leakage / identifier columns. These let a model memorise endpoints instead
+  # of detecting behaviour, so they are dropped before anything else.
+  drop_columns: []
+
+  test_size: 0.2                 # fraction of full set held out for TEST
+  val_size: 0.2                  # fraction of full set held out for VAL (train = rest)
+
+preprocess:
+  scaler: standard               # standard | none
+  categorical_encoding: ordinal  # ordinal
+  resample: none                 # none | smote   (train split only, post-split)
+  smote_k_neighbors: 5
+
+selection:
+  methods: [all_features, mi_topk, rfe, ga, pso, qubo]
+  target_k_grid: [5, 8, 10, 15, 20, 25, 30]
+  enforce_k: true                # trim/pad selector output to exactly k features
+  # Winner = smallest feature subset whose macro-F1 is within this % of the
+  # all-features reference (the "matches all-features within X%" claim).
+  winner_tolerance_pct: 2.0
+
+  qubo:
+    alpha: 1.0                   # relevance weight
+    beta: 1.0                    # redundancy weight
+    gamma: 2.0                   # cardinality penalty weight
+    redundancy: pearson          # pearson | spearman
+    relevance_source: mi         # mi | model | hybrid (model = interaction-aware importance)
+    relevance_model: rf          # rf | xgb (used when relevance_source != mi)
+    normalize: true              # normalise R and Q to [0,1] for stable weights
+    num_reads: 100
+    num_sweeps: 1000
+    candidate_select: false      # re-rank top SA samples by val-F1 (cuts SA variance)
+    top_candidates: 20           # how many lowest-energy subsets to re-rank
+
+  qiea:                          # optional quantum-inspired evolutionary selector
+    enabled: false
+    population: 20
+    generations: 40
+    rotation_angle: 0.05
+
+  rfe:
+    estimator: rf                # rf | logreg
+    step: 0.2
+
+  ga:
+    population: 30
+    generations: 30
+    mutation_rate: 0.1
+
+  pso:
+    particles: 30
+    iterations: 30
+    w: 0.7
+    c1: 1.5
+    c2: 1.5
+
+  # Fast proxy classifier used INSIDE wrapper selectors (GA/PSO) for fitness.
+  # The final reported classifier is always the one under `model`.
+  proxy:
+    model: logreg                # logreg | tree
+    max_iter: 200
+    max_samples: 8000            # stratified cap on rows for GA/PSO/QIEA fitness
+
+model:
+  name: xgboost                  # xgboost | mlp
+  xgboost:
+    n_estimators: 400
+    max_depth: 8
+    learning_rate: 0.1
+    subsample: 0.9
+    colsample_bytree: 0.9
+    reg_lambda: 1.0
+    tree_method: hist            # CPU hist; do NOT assume CUDA
+    early_stopping_rounds: 30
+    n_jobs: -1
+  mlp:
+    enabled: false
+    hidden_layer_sizes: [128, 64]
+    alpha: 0.0001
+    max_iter: 150
+
+benchmark:
+  latency_warmup: 5
+  latency_repeats: 30            # batched-prediction timing repeats
+  single_flow_repeats: 200       # per-flow latency repeats
+
+explain:
+  enabled: true
+  max_samples: 2000              # subsample for SHAP speed
+  full_feature_ranking: true     # rank the FULL feature set for alignment figure
+  top_k_overlap: 15              # k for selected-vs-SHAP overlap@k
+
+plots:
+  dpi: 300
+  formats: [png, pdf]            # raster + vector

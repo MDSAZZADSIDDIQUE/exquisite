@@ -1,0 +1,67 @@
+# EXQUISITE — Edge-IIoTset overrides (tuned for a Ryzen 5 / 16 GB laptop).
+# Uses the official ML-ready CSV. Merged on top of default.yaml:
+#   python -m experiments.run_full_matrix --config configs/edge_iiot.yaml
+
+data:
+  dataset: edge_iiot
+  # The official "Selected dataset for ML and DL" CSV (157,800 rows, 15 classes).
+  # Swap to DNN-EdgeIIoT-dataset.csv for the full 2.2M-row version (slower).
+  csv_path: "data/raw/Edge-IIoTset dataset/Selected dataset for ML and DL/ML-EdgeIIoT-dataset.csv"
+  target_mode: multiclass
+  multiclass_target_col: Attack_type
+  binary_target_col: Attack_label
+  max_rows: 100000          # stratified subsample for tractable matrix runtime
+  min_class_count: 50
+
+  # Standard Edge-IIoTset leakage/identifier columns (official notebook). The
+  # non-target label column is dropped automatically in preprocessing.
+  drop_columns:
+    - frame.time
+    - ip.src_host
+    - ip.dst_host
+    - arp.src.proto_ipv4
+    - arp.dst.proto_ipv4
+    - http.file_data
+    - http.request.full_uri
+    - icmp.transmit_timestamp
+    - http.request.uri.query
+    - tcp.options
+    - tcp.payload
+    - tcp.srcport
+    - tcp.dstport
+    - udp.port
+    - mqtt.msg
+
+selection:
+  methods: [all_features, mi_topk, model_topk, rfe, ga, pso, qubo]
+  qubo:
+    # Interaction-aware relevance: hybrid of MI (filter) + RF importance (embedded),
+    # so the global QUBO search competes with greedy RFE on a fair signal.
+    relevance_source: hybrid
+    relevance_model: rf
+    # Label-aware redundancy: penalise only features that share LABEL information,
+    # not merely-correlated features (which are often jointly useful here).
+    redundancy: complementarity
+    alpha: 1.0
+    beta: 1.0
+    gamma: 2.0
+    num_reads: 600         # more restarts -> candidate pool reliably contains good subsets
+    num_sweeps: 4000
+    candidate_select: true # re-rank the top SA subsets by validation macro-F1
+    top_candidates: 40
+  # Wrapper selectors kept light so the full matrix finishes in a sensible time.
+  ga:
+    population: 14
+    generations: 10
+  pso:
+    particles: 14
+    iterations: 10
+  proxy:
+    model: tree              # fast, tree-aligned fitness proxy (15-class friendly)
+    max_samples: 5000
+
+model:
+  xgboost:
+    n_estimators: 300
+    max_depth: 8
+    early_stopping_rounds: 25
