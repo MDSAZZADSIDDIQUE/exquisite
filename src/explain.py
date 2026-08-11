@@ -77,12 +77,18 @@ def compute_shap(model, X_sample, feature_names):
     return shap_values, _reduce_to_importance(shap_values)
 
 
-def save_beeswarm(shap_values, X_sample, feature_names, base_path, formats, dpi):
+def save_beeswarm(shap_values, X_sample, feature_names, base_path, formats, dpi,
+                  class_names=None):
     import shap
     try:
         plt.figure()
+        kwargs = dict(show=False, max_display=min(20, len(feature_names)))
+        # For a multiclass model shap returns one array per class; label the
+        # legend with the real attack names instead of "Class 0..14".
+        if class_names is not None and isinstance(shap_values, list):
+            kwargs["class_names"] = list(class_names)
         shap.summary_plot(shap_values, X_sample, feature_names=feature_names,
-                          show=False, max_display=min(20, len(feature_names)))
+                          **kwargs)
         plt.title("EXQUISITE — SHAP importance (winning feature subset)")
         plt.tight_layout()
         for fmt in formats:
@@ -149,7 +155,8 @@ def explain_run(out_dir, cfg, winner_model, X_sel_sample, selected_feature_names
     # SHAP on the winning (selected-feature) model.
     sv_sel, _ = compute_shap(winner_model, X_sel_sample, selected_feature_names)
     beeswarm_err = save_beeswarm(sv_sel, X_sel_sample, selected_feature_names,
-                                 os.path.join(fig_dir, "shap_beeswarm"), formats, dpi)
+                                 os.path.join(fig_dir, "shap_beeswarm"), formats, dpi,
+                                 class_names=class_names)
     per_class = _per_class_importance(sv_sel, selected_feature_names, class_names)
     save_json(per_class, os.path.join(out_dir, "shap_per_class.json"))
 

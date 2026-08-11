@@ -24,11 +24,19 @@
 %% block below is what gets submitted via CMT3.
 %%
 %% >>> CAMERA-READY ONLY (restore after acceptance, replace the anon block): <<<
-%% \author{\IEEEauthorblockN{Md. Sazzad Siddique}
+%% \author{
+%% \IEEEauthorblockN{Md. Sazzad Siddique}
 %% \IEEEauthorblockA{\textit{Department / Affiliation (please complete)} \\
 %% \textit{Organization (please complete)}\\
 %% Chittagong, Bangladesh \\
-%% ai.iplit@inceptapharma.com}}
+%% ai.iplit@inceptapharma.com}
+%% \and
+%% \IEEEauthorblockN{Suresh Shanmugasundaram}
+%% \IEEEauthorblockA{\textit{Institute of Inner City Learning} \\
+%% \textit{University of Wales Trinity Saint David}\\
+%% London, United Kingdom \\
+%% s.s@uwtsd.ac.uk \\
+%% ORCID:~0000-0001-5124-0977}}
 %% ===========================================================================
 \author{\IEEEauthorblockN{Anonymous Author(s)}
 \IEEEauthorblockA{Affiliation withheld for double-blind review}}
@@ -56,8 +64,10 @@ every claim with an automated honesty test that requires the selector to sit on
 the accuracy versus feature-count Pareto frontier and to win a majority of
 budget-matched comparisons; the method passes with a win rate of 0.86. SHAP
 analysis confirms the chosen features coincide with the most predictive ones.
-We report negative and seed-sensitive results openly and release a fully
-reproducible, CPU-only pipeline.
+An ablation isolates the source of the gain (Table~\ref{tab:ablation}): the
+textbook formulation fails our honesty gate, and the three enhancements are
+precisely what convert it into a winner. We report negative and seed-sensitive
+results openly and release a fully reproducible, CPU-only pipeline.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -116,13 +126,16 @@ advantage is claimed (Section~\ref{sec:gate}). We argue such a gate should be
 standard practice in quantum-inspired feature-selection studies.
 \item \textbf{Explainability verification} via SHAP~\cite{lundberg2017shap},
 showing the selected features coincide with the most predictive ones, and a
-\textbf{fully reproducible, CPU-only release} with a strict leakage-safe
-protocol. We report negative and seed-sensitive results openly.
+\textbf{fully reproducible, CPU-only release}\footnote{Anonymized code and run
+artifacts: \url{https://anonymous.4open.science/r/exquisite-CF13/}} with a strict
+leakage-safe protocol. We report negative and seed-sensitive results openly.
 \end{enumerate}
 
 \section{Related Work}
 \textbf{ML/DL intrusion detection for IoT/IIoT.} Surveys document a rapid shift
-to learning-based IDS~\cite{ferrag2020deep,ahmad2021nids}. Edge-IIoTset provides
+to learning-based IDS~\cite{ferrag2020deep,ahmad2021nids}, with recent efforts
+optimizing such models for real-time detection on IoT
+networks~\cite{islam2026thesis}. Edge-IIoTset provides
 a realistic, labelled IIoT corpus spanning fifteen classes across seven protocol
 families and is now a common multi-class benchmark~\cite{ferrag2022edge}. Most
 reported detectors operate on the full feature vector and emphasize accuracy
@@ -139,6 +152,15 @@ for a quadratic objective.
 selection as a QUBO/Ising model~\cite{lucas2014ising,glover2019tutorial} enables
 solution on quantum annealers~\cite{johnson2011quantum} or by SA; M\"ucke et
 al.~\cite{mucke2023feature} study feature selection on quantum computers.
+Relative to that standard QUBO formulation---univariate mutual-information
+relevance, a fixed pairwise-redundancy penalty, and commitment to the solver's
+single lowest-energy state---EXQUISITE differs at the technique level in all
+three components: (i) interaction-aware \emph{hybrid} relevance (mutual
+information augmented with random-forest importance), (ii) a \emph{label-aware
+complementarity} penalty that replaces raw correlation, and (iii) a
+\emph{generate-and-select} re-ranking over many low-energy candidates rather than
+the ground state alone---exactly what turns a losing textbook formulation into a
+winning one (Section~\ref{sec:ablation}).
 A recurring methodological gap is the absence of budget-matched comparison to
 strong classical selectors and of leakage controls, which our honesty gate and
 protocol address directly.
@@ -273,14 +295,22 @@ and Spearman rank correlation between selection and importance).
 \subsection{The honesty gate}\label{sec:gate}
 We refuse to claim a quantum-inspired advantage on a single cherry-picked
 budget. Over the budget grid $k\in\{5,8,10,15,20,25,30\}$ and all selectors, the
-pipeline computes, automatically: (a) \textbf{Pareto-frontier membership} in the
-(macro-F1, feature-count) plane with proper domination and tie handling; and (b)
-the \textbf{budget-matched win rate}, the fraction of budgets at which the
-quantum-inspired selector's macro-F1 is greater than or equal to that of every
-classical selector at the \emph{same} $k$. The gate \emph{passes} only if the
-selector is on the frontier \emph{and} the win rate is at least $0.5$. If it
-fails, the pipeline reports the actually-winning classical method instead. The
-verdict is written to \texttt{summary.json} for every run.
+pipeline automatically evaluates the two conditions boxed below.
+
+\vspace{3pt}
+\noindent\fcolorbox{black!70}{black!5}{%
+\parbox{0.93\columnwidth}{\footnotesize
+\textbf{Honesty gate (pass criterion).} Claim the quantum-inspired selector
+superior \emph{only if both} conditions hold. \textbf{(a)~Pareto-frontier
+membership:} it lies on the (macro-F1, feature-count) frontier, with proper
+domination and tie handling. \textbf{(b)~Budget-matched win rate} ($\geq 0.5$):
+the fraction of budgets $k$ at which its macro-F1 is $\geq$ that of \emph{every}
+classical selector at the same $k$ is at least one half. Otherwise the gate
+\emph{fails} and the pipeline reports the actually-winning classical method
+instead, making no quantum claim.}}
+\vspace{3pt}
+
+\noindent The verdict is written to \texttt{summary.json} for every run.
 
 \section{Experimental Setup}
 \textbf{Dataset.} We use the official ML-ready Edge-IIoTset CSV (the
@@ -353,14 +383,17 @@ reference (single point at $k=46$) is matched from $k=15$ onward.}
 \label{fig:pareto}
 \end{figure}
 
-\begin{table*}[t]
-\caption{Test macro-F1 by feature budget (three-seed mean). Best per row in
-\textbf{bold}. All-features reference: $0.9328$ at $k{=}46$.}
+\begin{table}[t]
+\caption{Test macro-F1 by feature budget $k$ (three-seed mean); best per row in
+\textbf{bold}. Columns are the five classical baselines (MI/Tree top-$k$, RFE,
+GA, PSO) and our QUBO selector. All-features reference: $0.9328$ at $k{=}46$.}
 \label{tab:main}
 \centering
-\begin{tabular}{c ccccc c}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}c ccccc c@{}}
 \toprule
-$k$ & MI top-$k$ & Tree top-$k$ & RFE & GA & PSO & QUBO (ours) \\
+$k$ & MI & Tree & RFE & GA & PSO & QUBO \\
 \midrule
 5  & 0.7119 & 0.7158 & 0.6991 & 0.7439 & 0.7055 & \textbf{0.8150} \\
 8  & 0.7908 & 0.8598 & 0.8269 & 0.8481 & 0.7702 & \textbf{0.8680} \\
@@ -371,7 +404,7 @@ $k$ & MI top-$k$ & Tree top-$k$ & RFE & GA & PSO & QUBO (ours) \\
 30 & 0.9329 & 0.9329 & 0.9328 & 0.9249 & 0.9208 & \textbf{0.9330} \\
 \bottomrule
 \end{tabular}
-\end{table*}
+\end{table}
 
 \subsection{Honesty-gate verdict}
 For EXQUISITE the gate \textbf{passes}: the QUBO selector lies on the
@@ -394,8 +427,10 @@ forest dominates the forward pass; consequently inference latency
 essentially unchanged between $15$ and $46$ features. The real, defensible
 saving is in \textbf{feature dimensionality}: an edge sensor must parse, compute,
 and transmit only one third of the per-flow telemetry, which lowers
-acquisition/bandwidth cost and shrinks the data-collection attack surface, and
-the resulting model depends on far fewer, human-auditable signals. One-time
+acquisition/bandwidth cost and shrinks the data-collection attack surface---in
+line with the broader drive toward resource- and energy-efficient edge
+computing~\cite{shanmugasundaram2025edge}---and the resulting model depends on
+far fewer, human-auditable signals. One-time
 offline selection costs about $6.5$\,s.
 
 \begin{table}[t]
@@ -539,9 +574,10 @@ backbone--subset optimization.
 
 \section*{Reproducibility}
 All seeds, the effective configuration, persisted split indices, per-run
-metrics, and figure sources are released with the code; the Edge-IIoTset dataset
-is publicly available~\cite{ferrag2022edge}. Every numeric claim in this paper
-is reproduced by the released run artifacts.
+metrics, and figure sources are released in the anonymized repository
+\url{https://anonymous.4open.science/r/exquisite-CF13/}; the Edge-IIoTset dataset
+is publicly available~\cite{ferrag2022edge}. Every numeric claim in this paper is
+reproduced by the released run artifacts.
 
 \begin{thebibliography}{00}
 \bibitem{ferrag2022edge} M. A. Ferrag, O. Friha, D. Hamouda, L. Maglaras, and
@@ -592,6 +628,15 @@ manufactured spins,'' Nature, vol. 473, no. 7346, pp. 194--198, 2011.
 and F. Ahmad, ``Network intrusion detection system: A systematic study of
 machine learning and deep learning approaches,'' Trans. Emerg. Telecommun.
 Technol., vol. 32, no. 1, art. e4150, 2021.
+\bibitem{shanmugasundaram2025edge} S. Shanmugasundaram, K. Chidamparam, and
+D. P. Chidambaram, ``Towards sustainable blockchain---exploring eco-friendly
+cryptocurrency puzzles generation using edge computing,'' in Proc. IEEE Int.
+Conf. Interdiscip. Approaches Technol. Manag. Social Innov. (IATMSI), Gwalior,
+India, 2025, pp. 1--4, doi: 10.1109/IATMSI64286.2025.10984490.
+\bibitem{islam2026thesis} R. Islam, ``Optimizing deep learning and machine
+learning models for real-time intrusion detection in IoT networks,'' M.S.
+thesis, Univ. Wales Trinity Saint David, U.K., 2026. [Online]. Available:
+\url{https://repository.uwtsd.ac.uk/id/eprint/4224/}
 \end{thebibliography}
 
 \end{document}
