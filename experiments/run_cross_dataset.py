@@ -41,7 +41,10 @@ def _load(cfg, csv_path, target, other_label, drop_cols, seed):
     ds = deepcopy(cfg)
     ds["data"]["csv_path"] = csv_path
     ds["data"]["dataset"] = "cross"
-    ds["data"]["target_mode"] = "binary" if target == "Label" else "multiclass"
+    # Always "multiclass" mode so the loader reads `target` itself (a binary
+    # 0/1 Label is simply a two-class problem); in "binary" mode the loader
+    # would read binary_target_col, i.e. the *other* label column.
+    ds["data"]["target_mode"] = "multiclass"
     ds["data"]["multiclass_target_col"] = target
     ds["data"]["binary_target_col"] = other_label  # dropped as the non-target label
     ds["data"]["drop_columns"] = drop_cols

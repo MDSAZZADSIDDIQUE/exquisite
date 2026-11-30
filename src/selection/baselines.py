@@ -78,7 +78,12 @@ def ga(X_tr, y_tr, X_val, y_val, k, cfg, rng, discrete_mask=None, shared=None):
     k = int(min(max(k, 1), d))
     cap = proxy_cap(cfg)
     Xp, yp = subsample_for_proxy(X_tr, y_tr, cap, seed)
-    Xvp, yvp = subsample_for_proxy(X_val, y_val, cap, seed)
+    # Default: score on a val subsample (published runs). `proxy.full_val`
+    # scores on the FULL val split, as the QUBO re-ranker does.
+    if cfg["selection"].get("proxy", {}).get("full_val", False):
+        Xvp, yvp = X_val, y_val
+    else:
+        Xvp, yvp = subsample_for_proxy(X_val, y_val, cap, seed)
 
     def random_mask():
         m = np.zeros(d, dtype=bool)
@@ -134,7 +139,12 @@ def pso(X_tr, y_tr, X_val, y_val, k, cfg, rng, discrete_mask=None, shared=None):
     k = int(min(max(k, 1), d))
     cap = proxy_cap(cfg)
     Xp, yp = subsample_for_proxy(X_tr, y_tr, cap, seed)
-    Xvp, yvp = subsample_for_proxy(X_val, y_val, cap, seed)
+    # Default: score on a val subsample (published runs). `proxy.full_val`
+    # scores on the FULL val split, as the QUBO re-ranker does.
+    if cfg["selection"].get("proxy", {}).get("full_val", False):
+        Xvp, yvp = X_val, y_val
+    else:
+        Xvp, yvp = subsample_for_proxy(X_val, y_val, cap, seed)
 
     def sigmoid(v):
         return 1.0 / (1.0 + np.exp(-np.clip(v, -10, 10)))

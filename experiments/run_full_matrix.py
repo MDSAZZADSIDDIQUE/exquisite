@@ -251,7 +251,14 @@ def main():
     methods = list(cfg["selection"]["methods"])
     if cfg["selection"].get("qiea", {}).get("enabled") and "qiea" not in methods:
         methods.append("qiea")
-    method_id = {m: i for i, m in enumerate(methods)}
+    # Fixed per-selector ids so a selector's RNG stream does not depend on which
+    # other selectors are in the run (an ablation running only `qubo` must draw
+    # the same annealer seeds as the full matrix). The order matches the
+    # edge_iiot.yaml method list used for the published results.
+    canonical = ["all_features", "mi_topk", "model_topk", "rfe", "ga", "pso",
+                 "qubo", "qiea"]
+    method_id = {m: (canonical.index(m) if m in canonical else 100 + i)
+                 for i, m in enumerate(methods)}
     k_grid = list(cfg["selection"]["target_k_grid"])
     seeds = list(cfg["run"]["seeds"])
 

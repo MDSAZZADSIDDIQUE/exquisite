@@ -74,11 +74,60 @@ def _drop_known_columns(df: pd.DataFrame, drop_cols: list[str],
     return df
 
 
+_WHOLE_FILE_LIMIT = 1_000_000_000  # bytes; larger files are streamed
+
+
+def _iter_chunks(path: str, chunk_size: int, engine: str = "c", usecols=None):
+    """Yield consecutive DataFrame chunks of exactly ``chunk_size`` rows.
+
+    engine="c" is pandas' chunked C parser (the original behaviour).
+    engine="pyarrow" works around environments where the C parser crashes
+    (seen on a Colab Python 3.13 image): files under 1 GB are read whole and
+    sliced, larger ones are streamed and re-sliced. Either way the row chunks
+    are identical to the C parser's, so chunk-seeded subsampling is unchanged.
+    """
+    if engine == "c":
+        yield from pd.read_csv(path, usecols=usecols, chunksize=chunk_size,
+                               low_memory=False)
+        return
+    if engine != "pyarrow":
+        raise ValueError(f"Unknown csv_engine '{engine}' (use 'c' or 'pyarrow').")
+    if os.path.getsize(path) < _WHOLE_FILE_LIMIT:
+        df = pd.read_csv(path, usecols=usecols, engine="pyarrow")
+        for start in range(0, len(df), chunk_size):
+            yield df.iloc[start:start + chunk_size].copy()
+        return
+    from pyarrow import csv as pacsv
+    convert = pacsv.ConvertOptions(include_columns=usecols) if usecols else None
+    reader = pacsv.open_csv(path, convert_options=convert,
+                            read_options=pacsv.ReadOptions(block_size=1 << 26))
+    buf: list[pd.DataFrame] = []
+    n_buf = 0
+    for batch in reader:
+        buf.append(batch.to_pandas())
+        n_buf += batch.num_rows
+        while n_buf >= chunk_size:
+            joined = pd.concat(buf, ignore_index=True)
+            yield joined.iloc[:chunk_size].copy()
+            rest = joined.iloc[chunk_size:]
+            buf, n_buf = [rest], len(rest)
+    if n_buf:
+        yield pd.concat(buf, ignore_index=True)
+
+
 def load_dataset(cfg: dict, seed: int | None = None) -> tuple[pd.DataFrame, pd.Series, dict]:
     """Load (X, y, meta) in a memory-safe, stratified way."""
     from .utils import log
 
     data = cfg["data"]
+    # A pickled (X, y, meta) from an earlier load_dataset call. The C parser
+    # infers dtypes per chunk while pyarrow infers them per file, which changes
+    # de-duplication; shipping the C-parser result keeps runs on hosts where
+    # the C parser crashes identical to the published ones.
+    if data.get("preloaded"):
+        X, y, meta = pd.read_pickle(data["preloaded"])
+        log(f"Loaded preloaded dataset {data['preloaded']}: X={X.shape}.")
+        return X, y, meta
     seed = cfg["run"]["seed"] if seed is None else seed
     path = _resolve_csv(cfg)
     target, other_label = _target_columns(cfg)
@@ -92,9 +141,11 @@ def load_dataset(cfg: dict, seed: int | None = None) -> tuple[pd.DataFrame, pd.S
     if target not in header:
         raise KeyError(f"Target column '{target}' not in CSV. Columns: {header[:10]}...")
 
+    engine = data.get("csv_engine", "c")
+
     # ---- Pass 1: class frequencies (read only the target column) -------------
     counts: Counter = Counter()
-    for chunk in pd.read_csv(path, usecols=[target], chunksize=chunk_size):
+    for chunk in _iter_chunks(path, chunk_size, engine, usecols=[target]):
         counts.update(chunk[target].dropna().astype(str).value_counts().to_dict())
 
     kept = {cls: n for cls, n in counts.items() if n >= min_class}
@@ -109,7 +160,7 @@ def load_dataset(cfg: dict, seed: int | None = None) -> tuple[pd.DataFrame, pd.S
     # ---- Pass 2: stratified chunk subsampling --------------------------------
     kept_set = set(kept)
     parts: list[pd.DataFrame] = []
-    for i, chunk in enumerate(pd.read_csv(path, chunksize=chunk_size, low_memory=False)):
+    for i, chunk in enumerate(_iter_chunks(path, chunk_size, engine)):
         chunk = chunk.dropna(subset=[target])
         chunk[target] = chunk[target].astype(str)
         chunk = chunk[chunk[target].isin(kept_set)]

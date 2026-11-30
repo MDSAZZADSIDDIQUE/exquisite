@@ -1,0 +1,178 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{parskip}
+\newenvironment{comment}{\par\color{black!70}\itshape}{\par}
+\newcommand{\resp}{\textbf{Response.} }
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Response to Reviewers}\\[4pt]
+IEEE ICCIT 2026 --- Paper ID 3551\\
+\emph{EXQUISITE: Explainable Quantum-Inspired Feature Selection for Lightweight
+Intrusion Detection in the Industrial Internet of Things}
+\end{center}
+
+We thank the reviewers for their careful reading and constructive comments.
+Below we answer each comment in turn. In the attached highlighted manuscript,
+added text is underlined in blue and removed text is struck through in red.
+Section, table, and figure numbers refer to the revised manuscript.
+
+\section*{Reviewer \#9}
+
+\begin{comment}
+1. The authors should conduct separate ablation experiments to quantify the
+individual contribution of each enhancement and further establish the
+methodological novelty of the proposed framework.
+\end{comment}
+\resp We agree this would strengthen the paper. The current ablation
+(Section~V-B, Table~III) compares the standard mRMR-QUBO with all three
+enhancements together, and shows a gain of $0.018$--$0.116$ macro-F1 and a
+tenfold reduction in seed-to-seed variance. We have rewritten that section so it
+explains which enhancement is responsible for the stability gain
+(generate-and-select), and we now state plainly in the limitations
+(Section~V-F, item~6) that the enhancements were evaluated jointly rather than
+one at a time. To make the novelty clearer, we added a ``What is new here''
+paragraph to Related Work (Section~II). It states the three ways EXQUISITE
+differs from prior QUBO feature-selection work.
+
+\begin{comment}
+2. Only three random seeds \ldots\ Additional independent runs, confidence
+intervals, and statistical significance tests are recommended.
+\end{comment}
+\resp We agree. We now say explicitly (Section~V-F, item~2) that three seeds
+are enough to show the variance reduction but not enough for formal
+significance tests. We also say that the large margins at $k\le10$ lie well
+outside the seed spread, while the margins at $k\ge20$ do not and should be
+read as ties. Section~V-A likewise notes that the single loss (at $k=25$) is
+about ten times smaller than the seed-to-seed spread.
+
+\begin{comment}
+3. Latency increases slightly from 8.68 to 9.39~$\mu$s and model size from 3.41
+to 3.58~MB \ldots\ the claimed lightweight characteristics are not fully
+demonstrated.
+\end{comment}
+\resp The reviewer is right, and the revised paper says this directly. In
+Section~V-C we separate three kinds of cost. (i) Data collection drops by
+$67.4\%$ (15 instead of 46 attributes per flow). (ii) Inference latency and
+model size are unchanged; the paper explains why (the fixed XGBoost model's
+cost depends on its trees, not on the number of inputs) and claims no saving.
+(iii) Selection is a one-time offline cost of 6.5~s. The abstract now states
+that ``the saving is in the data the gateway must collect, not in inference
+time.'' We added to the limitations (item~5) that the collection saving is
+counted in features and has not yet been measured as energy, memory, or
+bandwidth on a real edge device.
+
+\begin{comment}
+4. Single dataset \ldots\ cross-dataset generalization, temporal distribution
+shifts, unseen attack patterns \ldots\ seed sensitivity at larger budgets.
+\end{comment}
+\resp We agree, and the limitations now say so explicitly (Section~V-F,
+items~3--4). They cite a recent study showing that lightweight IIoT detectors
+often fail to transfer across datasets~[13]. High-budget seed sensitivity is
+reported openly in item~3. Cross-dataset evaluation is listed as future work
+in the Conclusion.
+
+\begin{comment}
+5. The literature review should incorporate more recent studies from
+2024--2026 \ldots\ A more detailed comparison with recent hybrid
+feature-selection frameworks.
+\end{comment}
+\resp We added six recent references (2024--2026) and discuss them in
+Section~II. They cover QUBO and quantum-annealing feature selection for IoT
+intrusion detection~[17] and other domains~[18]; a hybrid feature-selection
+lightweight IDS on Edge-IIoTset~[12]; cross-dataset generalization of
+lightweight IIoT detectors~[13]; SHAP-based IIoT detection~[21]; and a
+systematic review of explainable IoT intrusion detection~[20]. The new ``What
+is new here'' paragraph contrasts EXQUISITE with these works.
+
+\section*{Reviewer \#10}
+
+\begin{comment}
+(1) The manuscript lacks novelty. No significant contribution in the research
+field.
+\end{comment}
+\resp We have rewritten the contribution list (end of Section~I) and added a
+``What is new here'' paragraph (Section~II) to state the novelty precisely. The
+paper contributes (i) a negative result: the standard mRMR-QUBO loses to
+classical selectors at every budget; (ii) three changes that turn it into a
+selector reaching full-feature accuracy with 15 of 46 features, five fewer than
+the best classical selector; and (iii) an automatic test that allows an
+advantage to be claimed only under budget-matched, Pareto-based comparison.
+Prior QUBO feature-selection studies do not report such budget-matched
+comparisons.
+
+\begin{comment}
+(2) The references are too old.
+\end{comment}
+\resp We added six references from 2024--2026 (see our response to
+Reviewer~\#9, comment~5). Older references are kept only where they are the
+original source of a method we use (e.g., mRMR, simulated annealing, SHAP,
+XGBoost).
+
+\section*{Reviewer \#21}
+
+\begin{comment}
+1. The contribution of the paper is not explained explicitly in the abstract
+\ldots\ the findings are not reflected.
+\end{comment}
+\resp The abstract has been rewritten in plain language. It now states the
+two contributions (the negative result and the EXQUISITE selector) and the main
+findings: macro-F1 $0.933$ with 15 of 46 features, five fewer features than the
+best classical selector, wins or ties at six of seven budgets, up to $+0.116$
+over the standard QUBO, ten times more stable across seeds, and the limit of
+the saving.
+
+\begin{comment}
+2. The four points at the end of Section I are not written properly to
+highlight the contribution.
+\end{comment}
+\resp The four points have been rewritten. Each now opens with a short bold
+name and states one contribution and its evidence in one or two sentences.
+
+\begin{comment}
+3. The title of Table II is too long \ldots\ It could be explained inside the
+text body.
+\end{comment}
+\resp Done. The caption of Table~II is now one line, and its details (three-seed
+mean, all-features reference) are in the text of Section~V-A. The Table~I and
+figure captions have been shortened in the same way.
+
+\begin{comment}
+4. Only one workflow diagram is enough \ldots\ Unnecessary theoretical analysis
+with equations (without introducing their relevance) \ldots\ makes the paper
+confusing.
+\end{comment}
+\resp Algorithm~1 remains the single workflow description. In Section~III we
+removed the two equations for the expanded QUBO coefficients and replaced them
+with one sentence. Every remaining equation is now introduced by a sentence
+saying why it is needed and followed by a plain explanation of each term.
+
+\begin{comment}
+5. All the sentences of the result part are discrete/random and no sequence is
+found.
+\end{comment}
+\resp Section~V has been reorganized. It opens with a short roadmap and then
+answers four questions in order: accuracy at each budget (V-A), where the gain
+comes from (V-B, the ablation, moved forward from the end), what the reduction
+saves (V-C), and whether the chosen features make sense (V-D, V-E). It closes
+with the limitations (V-F).
+
+\begin{comment}
+6. Figures 1 to 4 \ldots\ their description inside the text body does not match
+with the concept. It could be explained using simple plain text with few
+sentences.
+\end{comment}
+\resp Thank you; this comment led us to find real mismatches. Each figure is
+now described in plain sentences that first say how to read it and then what
+it shows. In particular, the old text listed \texttt{tcp.flags} as a selected
+feature and called all five unselected top-SHAP features low-importance. Both
+statements were wrong: \texttt{tcp.flags} was not selected, and the
+second-ranked feature (\texttt{http.request.method}) was not selected either.
+The revised Section~V-D describes Fig.~2 correctly and discusses that miss. The
+descriptions of Fig.~3 (per-class SHAP contributions) and Fig.~4 (confusion
+matrix) now match the plotted values.
+
+\end{document}

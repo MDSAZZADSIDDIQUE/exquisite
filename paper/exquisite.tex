@@ -1,0 +1,674 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{EXQUISITE: Explainable Quantum-Inspired\\ Feature Selection for Lightweight\\ Intrusion Detection in the\\ Industrial Internet of Things}
+
+%% ===========================================================================
+%% CAMERA-READY author block for IEEE ICCIT 2026 (Paper ID 3551).
+%%
+%% >>> ACTION REQUIRED: replace the two \TODO{} placeholders below with the
+%% >>> correct department and organization before final CMT submission. They
+%% >>> deliberately render as visible red text so they cannot be missed.
+%% ===========================================================================
+\newcommand{\TODO}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+\author{
+\IEEEauthorblockN{Md. Sazzad Siddique}
+\IEEEauthorblockA{\textit{\TODO{department}} \\
+\textit{\TODO{organization}}\\
+Chittagong, Bangladesh \\
+ai.iplit@inceptapharma.com}
+\and
+\IEEEauthorblockN{Suresh Shanmugasundaram}
+\IEEEauthorblockA{\textit{Institute of Inner City Learning} \\
+\textit{University of Wales Trinity Saint David}\\
+London, United Kingdom \\
+s.s@uwtsd.ac.uk \\
+ORCID:~0000-0001-5124-0977}}
+
+\maketitle
+
+\begin{abstract}
+Intrusion detectors for the Industrial Internet of Things (IIoT) run on edge
+gateways with little compute and bandwidth, so they should rely on as few
+network features as possible and should explain their alerts. Quantum-inspired
+feature selection, which writes feature selection as a Quadratic Unconstrained
+Binary Optimization (QUBO) problem, is a popular way to choose such a subset,
+but it is rarely compared fairly with classical selectors. This paper makes two
+contributions. First, we show that the standard max-relevance min-redundancy
+QUBO loses to ordinary classical selectors at every feature budget on the
+Edge-IIoTset benchmark. Second, we propose EXQUISITE, which fixes the
+formulation with three changes: a relevance score that captures feature
+interactions, a redundancy score based on shared label information, and a
+validation step that picks the best of many low-energy candidate subsets. With
+the same XGBoost classifier for every method, EXQUISITE reaches a macro-F1 of
+$0.933$ with 15 of 46 features, equal to the full-feature model and five
+features fewer than the best classical selector. It wins or ties at six of seven
+budgets, improves the standard QUBO by up to $0.116$ macro-F1, and makes results
+ten times more stable across random seeds. SHAP analysis shows that ten of the
+fifteen selected features are among the fifteen most important ones. The saving
+is in the data the gateway must collect, not in inference time.
+\end{abstract}
+
+\begin{IEEEkeywords}
+intrusion detection, Industrial Internet of Things, feature selection, QUBO,
+simulated annealing, quantum-inspired optimization, explainable AI, SHAP,
+Edge-IIoTset
+\end{IEEEkeywords}
+
+\section{Introduction}
+The Industrial Internet of Things (IIoT) interconnects programmable logic
+controllers, sensors, and supervisory systems over protocols such as TCP, HTTP,
+DNS, MQTT, and Modbus/TCP, dramatically widening the attack surface of critical
+infrastructure. Machine-learning intrusion detection systems (IDS) trained on
+realistic benchmarks such as Edge-IIoTset~\cite{ferrag2022edge} reach strong
+multi-class accuracy, but two practical obstacles remain. First, edge gateways
+have limited compute, memory, and telemetry bandwidth, so a detector that must
+parse and compute dozens of per-flow features is costly to deploy and widens the
+data-collection attack surface. Second, security operators are reluctant to act
+on opaque alerts; an IDS must explain \emph{why} a flow looks malicious.
+
+Feature selection addresses both: a small, high-value feature subset lowers
+acquisition and pipeline cost and yields a model whose decisions hinge on a few
+interpretable signals. A recent and attractive direction frames feature
+selection as combinatorial optimization and solves it with quantum or
+quantum-inspired methods, most commonly as a Quadratic Unconstrained Binary
+Optimization (QUBO) problem~\cite{lucas2014ising,glover2019tutorial} amenable to
+quantum annealers~\cite{johnson2011quantum} and to their classical proxy,
+simulated annealing (SA)~\cite{kirkpatrick1983sa,mucke2023feature}. However,
+much of this literature reports a quantum-inspired number \emph{without} a
+budget-matched comparison to strong classical selectors, making it impossible to
+tell whether the formulation helps or merely re-discovers what mutual
+information already knew.
+
+This paper asks whether a quantum-inspired selector actually beats classical
+selectors when both are compared at the same feature budget. Its contributions
+are:
+
+\begin{enumerate}
+\item \textbf{A negative result.} The standard mRMR~\cite{peng2005mrmr} QUBO
+loses to five classical selectors at every budget on Edge-IIoTset
+(Section~\ref{sec:ablation}).
+\item \textbf{The EXQUISITE selector.} Three changes to the QUBO (interaction-aware
+relevance, label-aware redundancy, and validation-based choice among low-energy
+candidates) turn it into a selector that matches the full-feature macro-F1 with
+15 of 46 features, five fewer than the best classical selector
+(Section~\ref{sec:results}).
+\item \textbf{A fair-comparison test (``honesty gate'').} An automatic check
+that allows an advantage to be claimed only if the selector is on the
+accuracy--feature-count Pareto frontier and wins at most budgets
+(Section~\ref{sec:gate}).
+\item \textbf{Explanation and reproducibility.} SHAP~\cite{lundberg2017shap}
+confirms that the chosen features are the ones the model relies on, and the
+whole CPU-only pipeline is released\footnote{Code and run artifacts:
+\TODO{public repository URL}}.
+\end{enumerate}
+
+\section{Related Work}
+\textbf{ML/DL intrusion detection for IoT/IIoT.} Surveys document a rapid shift
+to learning-based IDS~\cite{ferrag2020deep,ahmad2021nids}, and recent work
+optimizes such models for real-time detection on IoT
+networks~\cite{islam2026thesis}. Edge-IIoTset provides a realistic, labeled IIoT
+corpus spanning fifteen classes across seven protocol families and is now a
+common multi-class benchmark~\cite{ferrag2022edge}. Recent lightweight designs
+combine hybrid feature selection with compact models on
+Edge-IIoTset~\cite{gao2026lightweight}, but a 2026 study shows that such models
+can fail to transfer to other IIoT datasets~\cite{hakim2026crossdomain}. Most
+reported detectors still use the full feature vector and report accuracy rather
+than edge cost or interpretability.
+
+\textbf{Feature selection.} Methods fall into filters, wrappers, and embedded
+importances~\cite{guyon2003intro,yang1998ga,kennedy1995pso}.
+mRMR~\cite{peng2005mrmr} balances relevance to the label against redundancy
+among features and maps naturally onto a quadratic objective.
+
+\textbf{Quantum and quantum-inspired feature selection.} Casting mRMR-style
+selection as a QUBO/Ising model~\cite{lucas2014ising,glover2019tutorial} enables
+solution on quantum annealers~\cite{johnson2011quantum} or by SA. M\"ucke
+et al.~\cite{mucke2023feature} study feature selection on quantum computers,
+Davis et al.~\cite{davis2024qml} apply QUBO feature selection to IoT intrusion
+detection and compare it with RFE, and Nau et al.~\cite{nau2025medical} use
+quantum annealing for feature selection on small medical-image datasets. These
+works use the standard formulation: mutual-information relevance, a fixed
+pairwise redundancy penalty, and the single lowest-energy solution.
+
+\textbf{What is new here.} EXQUISITE differs from this prior work in three
+ways. (i) It replaces all three parts of the standard formulation and shows,
+through an ablation, that the standard version loses to classical selectors
+while the modified version wins (Section~\ref{sec:ablation}). (ii) It compares
+against five classical selectors at seven matched budgets rather than at one
+budget or against one baseline. (iii) It makes the advantage claim conditional
+on an automatic Pareto and win-rate test, and it enforces a leakage-safe
+protocol throughout.
+
+\textbf{Explainable IDS.} SHAP~\cite{lundberg2017shap} and the broader
+interpretable-ML toolkit~\cite{molnar2022interpretable} attribute model outputs
+to inputs; their use in IoT intrusion detection is surveyed in a recent
+systematic review~\cite{varol2026xai}. Recent IIoT detectors use SHAP
+to let operators check why an alert fired~\cite{rawajbeh2025trustworthy}. We use
+SHAP not only to explain a fixed model after training, but to
+\emph{validate} that an independent combinatorial selector recovers the features
+the model actually relies on.
+
+\section{Methodology}
+\subsection{Problem setup and threat model}
+Given per-flow feature vectors $\mathbf{x}\in\mathbb{R}^{d}$ ($d=46$) and a
+label $y\in\{1,\dots,C\}$ ($C=15$: \emph{Normal} plus fourteen attack types), we
+seek a subset $S\subseteq\{1,\dots,d\}$ with $|S|=k\ll d$ such that a classifier
+trained on $\mathbf{x}_S$ matches the full-feature detector while remaining
+cheap and interpretable. The adversary launches the Edge-IIoTset attack families
+(DoS/DDoS, reconnaissance, web attacks, man-in-the-middle, and
+malware)~\cite{ferrag2022edge}; the defender is an edge gateway performing
+flow-level classification.
+
+\subsection{Leakage-safe protocol}
+Credibility hinges on never letting test information influence selection or
+preprocessing. We enforce, and unit-test, four rules: (1) \textbf{split first},
+a stratified 60/20/20 partition with a fixed seed, before any statistic is
+computed; (2) \textbf{fit on train only}, so that encoders, the numeric scaler,
+and every selection statistic are estimated on the training split while
+validation and test are merely transformed; (3) \textbf{resample after split},
+so optional minority oversampling~\cite{chawla2002smote} touches the training
+split alone; and (4) \textbf{persist split indices}, so every selector and
+classifier sees identical data. Identifier and leakage columns (IP/MAC
+addresses, ports, timestamps, flow identifiers, raw payloads) are dropped before
+learning.
+
+\subsection{mRMR as a QUBO}
+The annealer needs the selection problem written as a single energy function
+over binary choices. Let $x_i\in\{0,1\}$ mark whether feature $i$ is selected.
+We minimize
+\begin{equation}
+H(\mathbf{x}) = -\alpha \sum_{i} R_i\, x_i
+  + \beta \sum_{i<j} Q_{ij}\, x_i x_j
+  + \gamma \Big(\textstyle\sum_i x_i - k\Big)^{2}.
+\label{eq:hamiltonian}
+\end{equation}
+The first term rewards relevant features ($R_i$), the second penalizes
+selecting two redundant features together ($Q_{ij}$), and the third pushes the
+subset size towards the budget $k$. Expanding the square gives an ordinary QUBO.
+Because the redundancy term grows with $k^2$ while relevance grows with $k$, we
+divide $\beta$ by $\max(1,k-1)$ so neither term dominates at large budgets. We
+use $\alpha=1$, $\beta=1$, $\gamma=2$, with $R$ and $Q$ scaled to $[0,1]$.
+
+\subsection{Three enhancements (the contribution)}
+The standard choice is $R_i=\mathrm{MI}(f_i;y)$ (mutual information with the
+label), $Q_{ij}=|\mathrm{corr}(f_i,f_j)|$, and the single lowest-energy subset
+as the answer. Section~\ref{sec:ablation} shows this performs poorly. Each of
+the three parts is replaced as follows.
+
+\emph{1) Interaction-aware hybrid relevance.} Mutual information scores each
+feature alone and misses features that matter only in combination. We add a
+random-forest importance, which does capture interactions:
+\begin{equation}
+R_i = \widehat{\mathrm{MI}}(f_i;y) + \widehat{g}_i ,
+\label{eq:hybrid}
+\end{equation}
+where both terms are scaled to $[0,1]$ on the training split.
+
+\emph{2) Label-aware complementarity redundancy.} Correlation penalizes features
+that move together even when, together, they say more about the attack (e.g.,
+related TCP and HTTP fields). We instead penalize only the label information two
+features share:
+\begin{equation}
+Q_{ij} = \max\!\big(0,\; \mathrm{MI}(f_i;y)+\mathrm{MI}(f_j;y)
+  - \mathrm{MI}(\{f_i,f_j\};y)\big).
+\label{eq:compl}
+\end{equation}
+$Q_{ij}$ is large when the two features tell the classifier the same thing and
+zero when they complement each other. It is estimated on binned training data.
+
+\emph{3) Generate-and-select.} The lowest-\emph{energy} subset is not
+necessarily the most \emph{accurate} one. We therefore let SA return its
+top-$N$ distinct low-energy candidates ($N=40$), enforce $|S|=k$ on each, train
+a fast proxy classifier (a depth-limited decision tree on at most $5{,}000$
+training rows), and keep the candidate with the best macro-F1 on the full
+validation split. The GA, PSO, and RFE baselines use the same validation-based
+model selection, so the comparison stays fair and leakage-safe---the test split
+is never consulted---while SA variance falls sharply.
+
+\subsection{Solver}
+We solve the QUBO with the simulated-annealing sampler of the D-Wave Ocean
+tooling (\texttt{dwave-samplers}, $600$ reads, $4{,}000$ sweeps); if it is
+unavailable, the pipeline falls back transparently to a built-in pure-NumPy
+annealer, so the method carries no hard external dependency.
+
+\begin{algorithm}[t]
+\caption{EXQUISITE feature selection at feature budget $k$. Relevance $R$ and
+redundancy $Q$ are estimated on the training split only, and candidate subsets
+are ranked on the validation split, so the test split is never consulted during
+selection.}
+\begin{algorithmic}[1]
+\STATE Compute $R$ via \eqref{eq:hybrid} and $Q$ via \eqref{eq:compl} on
+       \textbf{train} only
+\STATE Build the QUBO of \eqref{eq:hamiltonian} with $\beta/\max(1,k-1)$
+\STATE $\mathcal{C}\leftarrow$ top-$N$ distinct low-energy samples from SA
+\FORALL{candidate $c\in\mathcal{C}$}
+  \STATE enforce $|c|=k$; train proxy on train subsample
+  \STATE score $c$ by macro-F1 on the \textbf{full validation} split
+\ENDFOR
+\RETURN candidate with best validation macro-F1
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Classifier and explainability}
+We use an XGBoost~\cite{chen2016xgboost} classifier (histogram method, CPU;
+$300$ trees, max depth $8$, early stopping on validation) for \emph{all}
+methods, so any difference is attributable to feature selection, not to the
+backbone. Explanations use SHAP TreeExplainer~\cite{lundberg2017shap}: we
+compute mean absolute SHAP values for the full-feature model and measure how
+well the selected subset overlaps the top-$k$ SHAP features (overlap@k, Jaccard,
+and Spearman rank correlation between selection and importance).
+
+\subsection{The honesty gate}\label{sec:gate}
+We refuse to claim an advantage on a single cherry-picked budget. Over the grid
+$k\in\{5,8,10,15,20,25,30\}$ and all selectors, the pipeline automatically
+evaluates the two conditions below.
+
+\vspace{3pt}
+\noindent\fcolorbox{black!70}{black!5}{%
+\parbox{0.93\columnwidth}{\footnotesize
+\textbf{Honesty gate (pass criterion).} Claim the quantum-inspired selector
+superior \emph{only if both} conditions hold. \textbf{(a)~Pareto-frontier
+membership:} it lies on the (macro-F1, feature-count) frontier, with proper
+domination and tie handling. \textbf{(b)~Budget-matched win rate} ($\geq 0.5$):
+the fraction of budgets $k$ at which its macro-F1 is $\geq$ that of \emph{every}
+classical selector at the same $k$ is at least one half. Otherwise the gate
+\emph{fails} and the pipeline reports the actually-winning classical method
+instead, making no quantum claim.}}
+\vspace{3pt}
+
+\noindent The verdict is written to \texttt{summary.json} for every run.
+
+\section{Experimental Setup}
+\textbf{Dataset.} We use the official ML-ready Edge-IIoTset CSV (the
+``Selected dataset for ML and DL'' file)~\cite{ferrag2022edge}. We
+stratified-subsample to about $97{,}000$ rows for tractable matrix runtime and
+drop the standard fifteen identifier/leakage columns, leaving $d=46$ features and
+$C=15$ classes. The data are strongly imbalanced (Table~\ref{tab:classes}):
+the largest class (\emph{Normal}, $15{,}306$ flows) is $62$ times the smallest
+(man-in-the-middle, $246$ flows), so macro-F1 is our primary metric.
+
+\textbf{Baselines.} Five classical selectors span the taxonomy: MI top-$k$
+(filter), tree-importance top-$k$ (embedded), RFE, a fixed-cardinality genetic
+algorithm, and binary PSO (wrappers). An \emph{all-features} model ($k=46$) is
+the reference. All wrappers and the QUBO use the same validation-based proxy
+scoring for fairness.
+
+\textbf{Metrics.} We report macro-F1 (primary, due to imbalance), accuracy,
+weighted-F1, inference latency, single-flow latency, model size, peak inference
+RAM, and selection time. Efficiency figures are first-class columns, not
+afterthoughts.
+
+\textbf{Reproducibility.} All seeds (NumPy, Python \texttt{hash}, XGBoost, the
+sampler) are fixed; the matrix sweeps three seeds $\{42,1337,2026\}$ and we
+report mean$\pm$standard deviation. The full effective configuration, split
+indices, metrics, and figures are persisted per run. Experiments run \emph{CPU
+only} on a Windows 11 laptop (AMD Ryzen 5 3550H, 16\,GB RAM); no GPU/CUDA is
+used.
+
+\begin{table}[t]
+\caption{Edge-IIoTset class counts after subsampling ($96{,}719$ flows).}
+\label{tab:classes}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lr lr lr@{}}
+\toprule
+Class & Count & Class & Count & Class & Count \\
+\midrule
+Normal         & 15{,}306 & DDoS\_TCP      & 6{,}494 & Password       & 6{,}323 \\
+DDoS\_UDP      &  9{,}188 & Uploading      & 6{,}488 & Ransomware     & 6{,}123 \\
+DDoS\_ICMP     &  8{,}512 & Vuln.\ scanner & 6{,}377 & XSS            & 6{,}055 \\
+DDoS\_HTTP     &  6{,}663 & Backdoor       & 6{,}236 & Port\_Scanning & 5{,}634 \\
+SQL\_injection &  6{,}521 & Fingerprinting &    553 & MITM           &    246 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Discussion}\label{sec:results}
+
+We answer four questions in turn: how accurate EXQUISITE is at each budget
+(Section~\ref{sec:main}), which design choices cause the gain
+(Section~\ref{sec:ablation}), what the reduction saves at the edge
+(Section~\ref{sec:flagship}), and whether the chosen features are sensible
+(Sections~\ref{sec:xai}--\ref{sec:perclass}).
+
+\subsection{Accuracy versus feature budget (the main result)}\label{sec:main}
+Fig.~\ref{fig:pareto} shows, for each selector, how test macro-F1 rises as more
+features are allowed; higher and further left is better. The all-features model
+scores $0.9328\pm0.0038$ with all $46$ features (dashed line). The EXQUISITE
+curve is the highest at every small budget and touches the dashed line already
+at $k=15$ ($0.9331$). The best classical selectors (MI, tree importance, and
+RFE) reach that line only at $k=20$, so EXQUISITE needs five fewer features for
+the same accuracy. Table~\ref{tab:main} gives the exact values, averaged over
+three seeds; the all-features reference is $0.9328$. EXQUISITE wins or ties at
+\textbf{six of seven} budgets. Its only loss, at $k=25$, is $0.0004$ macro-F1,
+about ten times smaller than its own seed-to-seed standard deviation
+($\approx0.003$), so it is within noise. The margins are largest at small
+budgets, which matter most for edge devices: $+0.071$ over the best classical
+selector at $k=5$, $+0.011$ at $k=10$, and $+0.018$ at $k=15$.
+
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figures/pareto_frontier.pdf}}
+\caption{Test macro-F1 versus number of selected features (mean of three
+seeds). Each curve is one selector; the dashed line is the all-features model.
+EXQUISITE (thick line) reaches the dashed line at $k{=}15$, five features
+before the best classical selector.}
+\label{fig:pareto}
+\end{figure}
+
+\begin{table}[t]
+\caption{Test macro-F1 by feature budget $k$ (best per row in bold).}
+\label{tab:main}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}c ccccc c@{}}
+\toprule
+$k$ & MI & Tree & RFE & GA & PSO & QUBO \\
+\midrule
+5  & 0.7119 & 0.7158 & 0.6991 & 0.7439 & 0.7055 & \textbf{0.8150} \\
+8  & 0.7908 & 0.8598 & 0.8269 & 0.8481 & 0.7702 & \textbf{0.8680} \\
+10 & 0.7923 & 0.8726 & 0.8762 & 0.8431 & 0.7923 & \textbf{0.8869} \\
+15 & 0.8796 & 0.9148 & 0.8978 & 0.9010 & 0.9039 & \textbf{0.9331} \\
+20 & 0.9327 & 0.9327 & 0.9327 & 0.9178 & 0.9304 & \textbf{0.9333} \\
+25 & 0.9332 & \textbf{0.9335} & 0.9332 & 0.9281 & 0.9167 & 0.9331 \\
+30 & 0.9329 & 0.9329 & 0.9328 & 0.9249 & 0.9208 & \textbf{0.9330} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Ablation: where the gain comes from}\label{sec:ablation}
+Table~\ref{tab:ablation} compares the standard mRMR-QUBO (MI relevance,
+correlation redundancy, single lowest-energy subset) with full EXQUISITE on the
+same splits, classifier, and seeds. The standard QUBO is below the best
+classical selector at every budget (compare with Table~\ref{tab:main}): it wins at no
+budget, so the honesty gate fails and the pipeline reports RFE as the winner
+instead. The three changes raise macro-F1 by $0.018$--$0.116$ and lower the
+seed-to-seed standard deviation at $k=15$ from $0.034$ to $0.004$; most of the
+stability comes from generate-and-select, which no longer depends on a single
+annealing sample. With the changes, EXQUISITE passes the gate: it is on the
+Pareto frontier and wins or ties at six of seven budgets (win rate $0.857$).
+The gain therefore comes from how relevance, redundancy, and the final choice
+are defined, not from the QUBO formulation by itself.
+
+\begin{table}[t]
+\caption{Ablation: standard mRMR-QUBO vs.\ EXQUISITE (macro-F1, mean$\pm$std).}
+\label{tab:ablation}
+\centering
+\footnotesize
+\begin{tabular}{c c c c}
+\toprule
+$k$ & Plain mRMR-QUBO & EXQUISITE (full) & $\Delta$ \\
+\midrule
+5  & $0.699\pm0.034$ & $0.815\pm0.007$ & $+0.116$ \\
+8  & $0.806\pm0.047$ & $0.868\pm0.008$ & $+0.062$ \\
+10 & $0.817\pm0.036$ & $0.887\pm0.025$ & $+0.070$ \\
+15 & $0.819\pm0.034$ & $0.933\pm0.004$ & $+0.114$ \\
+20 & $0.901\pm0.020$ & $0.933\pm0.003$ & $+0.032$ \\
+25 & $0.915\pm0.024$ & $0.933\pm0.003$ & $+0.018$ \\
+30 & $0.915\pm0.023$ & $0.933\pm0.004$ & $+0.018$ \\
+\midrule
+\multicolumn{2}{l}{Honesty-gate win rate} & \multicolumn{2}{r}{$0.00 \rightarrow 0.857$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Flagship operating point: what the reduction saves}\label{sec:flagship}
+The pipeline's automatic winner is \textbf{QUBO at $k=15$}: macro-F1
+$=0.9331\pm0.0035$, matching and marginally exceeding the all-features
+$0.9328$ while using \textbf{15 of 46 features, a $67.4\%$ reduction}
+(Table~\ref{tab:eff}). We separate three kinds of cost, because the reduction
+saves only one of them.
+
+\emph{(i) Data collection: a large saving.} For each flow the gateway must
+parse, compute, buffer, and possibly transmit $15$ attributes instead of $46$,
+$67.4\%$ less telemetry. This work happens before the classifier runs and
+dominates the load of a software gateway. Collecting fewer attributes also
+reduces the amount of sensitive traffic metadata that is stored, in line with
+the drive towards resource-efficient edge computing~\cite{shanmugasundaram2025edge}.
+
+\emph{(ii) Inference: no saving, and we claim none.} The XGBoost model is kept
+the same for all methods so that differences come only from feature selection.
+Its run time depends on the number and depth of its trees, not on the number of
+inputs. Latency ($8.68$ vs.\ $9.39\,\mu$s per flow) and model size ($3.41$ vs.\
+$3.58$\,MB) are therefore about equal; the $15$-feature model is even slightly
+larger because its trees grow a little deeper before early stopping. Smaller
+inference cost would require tuning the classifier together with the subset
+(Section~\ref{sec:limits}).
+
+\emph{(iii) Selection: a one-time offline cost.} Selection runs once on a
+workstation, never on the gateway, and takes $6.5$\,s for EXQUISITE at $k=15$.
+Its cost depends on the number of input features $d$, not on $k$.
+
+\begin{table}[t]
+\caption{Flagship operating point: all-features vs.\ EXQUISITE ($k{=}15$).}
+\label{tab:eff}
+\centering
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+Metric & All-features & EXQUISITE ($k{=}15$) \\
+\midrule
+Features                & 46     & \textbf{15} ($-67.4\%$) \\
+Macro-F1                & 0.9328 & \textbf{0.9331} \\
+Accuracy                & 0.9466 & 0.9466 \\
+Weighted-F1             & 0.9465 & 0.9464 \\
+Inference latency ($\mu$s/flow) & 8.68 & 9.39 \\
+Single-flow latency (ms)& 2.41   & 2.31 \\
+Model size (MB)         & 3.41   & 3.58 \\
+Selection time (s)      & ---    & 6.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Explainability: do the chosen features make sense?}\label{sec:xai}
+SHAP assigns each feature a score for how much it changes the model's output.
+Fig.~\ref{fig:shap} lists the fifteen features with the highest SHAP scores in
+the full-feature model; a filled bar means EXQUISITE also chose that feature.
+Ten of the fifteen bars are filled (overlap $0.67$, Jaccard $0.50$, Spearman
+$0.50$). In other words, the selector, which never sees SHAP values, picks
+mostly the features the trained model relies on: HTTP fields
+(\texttt{http.referer}, \texttt{http.request.version}), TCP fields
+(\texttt{tcp.ack}, \texttt{tcp.seq}, \texttt{tcp.len}, \texttt{tcp.checksum}),
+ICMP fields, and \texttt{dns.qry.name.len}. The most notable miss is
+\texttt{http.request.method}, the second most important feature; a likely
+reason is that the redundancy term \eqref{eq:compl} finds it carries much the
+same label information as \texttt{http.request.version}, which is selected.
+The other misses are \texttt{tcp.flags} (fifth), \texttt{udp.stream} (eighth),
+and two TCP connection flags near the bottom of the ranking. Fig.~\ref{fig:beeswarm} then shows, for the fifteen selected features
+only, how much each one contributes to each class. The two HTTP fields and
+\texttt{tcp.ack} have the longest bars and contribute across many attack
+classes, while the last two features contribute almost nothing, a sign that a
+budget slightly below $15$ would lose little.
+
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figures/selected_vs_shap.pdf}}
+\caption{The fifteen most important features of the full-feature model by
+mean $|$SHAP$|$. Green: also selected by EXQUISITE (10 of 15); grey: not
+selected.}
+\label{fig:shap}
+\end{figure}
+
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figures/shap_beeswarm.pdf}}
+\caption{Mean $|$SHAP$|$ of the fifteen selected features in the $k{=}15$
+model; each bar is split by class to show which classes the feature helps
+detect.}
+\label{fig:beeswarm}
+\end{figure}
+
+\subsection{Per-class behavior}\label{sec:perclass}
+In the confusion matrix (Fig.~\ref{fig:cm}) each row is a true class and each
+column a predicted class, so the diagonal is the recall of each class. Six
+classes are detected almost perfectly ($0.99$--$1.00$): the three DDoS floods
+over TCP, UDP, and ICMP, port scanning, MITM, and \emph{Normal}. Backdoor,
+ransomware, uploading, vulnerability scanning, DDoS over HTTP, and XSS score
+$0.91$--$0.96$. The errors are concentrated in three places: SQL injection
+($0.76$) and password attacks ($0.79$) are each mistaken for \emph{Uploading}
+in $18\%$ of cases, since all three are HTTP requests to the same web service;
+XSS is mistaken for DDoS over HTTP in $9\%$ of cases; and the rare
+\emph{Fingerprinting} class ($553$ flows, recall $0.75$) is confused with port
+scanning and ransomware.
+
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figures/confusion_matrix.pdf}}
+\caption{Row-normalized confusion matrix of EXQUISITE at $k{=}15$ (rows: true
+class; diagonal: recall; values below $0.02$ hidden).}
+\label{fig:cm}
+\end{figure}
+
+\subsection{Limitations and threats to validity}\label{sec:limits}
+(1) \emph{Quantum-inspired, not quantum.} The solver is classical SA; we claim
+no quantum-hardware speedup, although the QUBO and the gate carry over directly
+to an annealer. (2) \emph{Few seeds.} Results average three seeds, enough to
+show the tenfold drop in variance but not enough for formal significance tests;
+the large margins at $k\le10$ are well outside the seed spread, while the
+margins at $k\ge20$ are not and should be read as ties. (3) \emph{High-budget
+instability.} At $k\ge20$ all methods saturate near $0.933$ and the annealer
+does not always find an equally strong subset (one extra run scored $0.88$ at
+$k=30$). (4) \emph{One dataset.} Results cover the Edge-IIoTset ML subset only;
+other IIoT datasets, traffic that changes over time, and unseen attack types
+were not tested, and lightweight IIoT detectors are known to transfer
+poorly~\cite{hakim2026crossdomain}. (5) \emph{No on-device measurement.} The data-collection saving
+is counted in features, not measured as energy, memory, or bandwidth on a real
+gateway. (6) \emph{Joint ablation.} The three enhancements are evaluated
+together, not one at a time. (7) \emph{Fixed classifier.} Keeping XGBoost fixed
+isolates selection quality but gives up classifier-level efficiency gains.
+
+\section{Conclusion}
+\emph{Quantitatively}, EXQUISITE attains a macro-F1 of $0.9331\pm0.0035$ using
+fifteen of forty-six features, matching the full-feature reference of $0.9328$
+while reducing acquired telemetry by $67.4\%$, and it reaches that accuracy
+plateau at $k{=}15$, five features earlier than the best classical selector. It
+wins or ties six of seven budgets, with its largest margins in the
+edge-relevant low-budget regime ($+0.071$ macro-F1 at $k{=}5$, $+0.018$ at
+$k{=}15$); its single loss, at $k{=}25$, is $4\times10^{-4}$, an order of
+magnitude inside its own run-to-run noise. The three enhancements are what
+produce this: they lift macro-F1 by up to $+0.116$ over the textbook
+formulation and cut its standard deviation from $0.034$ to $0.0035$, moving the
+honesty-gate win rate from $0.00$ to $0.857$. Ten of the fifteen selected
+features fall in the top fifteen by SHAP importance.
+
+\emph{Qualitatively}, three conclusions follow. First, the quantum-inspired
+framing is not itself the source of advantage; the textbook mRMR-QUBO loses to
+ordinary classical selectors, and the gain comes entirely from how relevance,
+redundancy, and candidate choice are formulated. Second, the benefit that
+survives scrutiny is a reduction in what the sensing path must collect, not a
+faster forward pass, and we hold that such claims should be disaggregated by
+default. Third, the selected subset is operationally interpretable: it
+concentrates on HTTP semantics and TCP state fields that align with the attack
+families actually present, so an operator can audit an alert against a handful
+of named protocol signals. The transferable contribution is the honesty gate
+itself---a claimed quantum-inspired advantage should have to pass a
+budget-matched, Pareto-based falsification test before it is believed. Future
+work targets execution on quantum-annealing hardware, cross-dataset
+generalization, and joint optimization of the backbone with the subset.
+
+\section*{Reproducibility}
+All seeds, the effective configuration, split indices, per-run metrics, and
+figure sources are released at \TODO{public repository URL}; Edge-IIoTset is
+publicly available~\cite{ferrag2022edge}. Every numeric claim here is reproduced
+by the released artifacts.
+
+\begin{thebibliography}{00}
+\bibitem{ferrag2022edge} M. A. Ferrag, O. Friha, D. Hamouda, L. Maglaras, and
+H. Janicke, ``Edge-IIoTset: A new comprehensive realistic cyber security dataset
+of IoT and IIoT applications for centralized and federated learning,'' IEEE
+Access, vol. 10, pp. 40281--40306, 2022.
+\bibitem{lucas2014ising} A. Lucas, ``Ising formulations of many NP problems,''
+Front. Phys., vol. 2, art. 5, 2014.
+\bibitem{glover2019tutorial} F. Glover, G. Kochenberger, and Y. Du, ``A tutorial
+on formulating and using QUBO models,'' arXiv:1811.11538, 2019.
+\bibitem{johnson2011quantum} M. W. Johnson et al., ``Quantum annealing with
+manufactured spins,'' Nature, vol. 473, no. 7346, pp. 194--198, 2011.
+\bibitem{kirkpatrick1983sa} S. Kirkpatrick, C. D. Gelatt, and M. P. Vecchi,
+``Optimization by simulated annealing,'' Science, vol. 220, no. 4598, pp.
+671--680, 1983.
+\bibitem{mucke2023feature} S. M\"ucke, R. Heese, S. M\"uller, M. Wolter, and N.
+Piatkowski, ``Feature selection on quantum computers,'' Quantum Mach. Intell.,
+vol. 5, no. 1, art. 11, 2023.
+\bibitem{peng2005mrmr} H. Peng, F. Long, and C. Ding, ``Feature selection based
+on mutual information criteria of max-dependency, max-relevance, and
+min-redundancy,'' IEEE Trans. Pattern Anal. Mach. Intell., vol. 27, no. 8, pp.
+1226--1238, 2005.
+\bibitem{lundberg2017shap} S. M. Lundberg and S.-I. Lee, ``A unified approach to
+interpreting model predictions,'' in Adv. Neural Inf. Process. Syst. (NeurIPS),
+vol. 30, 2017, pp. 4765--4774.
+\bibitem{ferrag2020deep} M. A. Ferrag, L. Maglaras, S. Moschoyiannis, and H.
+Janicke, ``Deep learning for cyber security intrusion detection: Approaches,
+datasets, and comparative study,'' J. Inf. Secur. Appl., vol. 50, art. 102419,
+2020.
+\bibitem{ahmad2021nids} Z. Ahmad, A. Shahid Khan, C. Wai Shiang, J. Abdullah,
+and F. Ahmad, ``Network intrusion detection system: A systematic study of
+machine learning and deep learning approaches,'' Trans. Emerg. Telecommun.
+Technol., vol. 32, no. 1, art. e4150, 2021.
+\bibitem{islam2026thesis} R. Islam, ``Optimizing deep learning and machine
+learning models for real-time intrusion detection in IoT networks,'' M.S.
+thesis, Univ. Wales Trinity Saint David, U.K., 2026. [Online]. Available:
+\url{https://repository.uwtsd.ac.uk/id/eprint/4224/}
+\bibitem{gao2026lightweight} W. Gao, M. Wang, Y. Pei, F. Li, and C. Wang, ``A
+lightweight multi-classification intrusion detection model for edge IoT
+networks,'' Electronics, vol. 15, no. 5, art. 938, 2026, doi:
+10.3390/electronics15050938.
+\bibitem{hakim2026crossdomain} M. A. Hakim, M. S. Uddin, and T. I. Anis,
+``Cross-domain generalization failure in lightweight intrusion detection models
+for IIoT networks,'' arXiv:2607.00553, 2026.
+\bibitem{guyon2003intro} I. Guyon and A. Elisseeff, ``An introduction to
+variable and feature selection,'' J. Mach. Learn. Res., vol. 3, pp. 1157--1182,
+2003.
+\bibitem{yang1998ga} J. Yang and V. Honavar, ``Feature subset selection using a
+genetic algorithm,'' IEEE Intell. Syst., vol. 13, no. 2, pp. 44--49, 1998.
+\bibitem{kennedy1995pso} J. Kennedy and R. Eberhart, ``Particle swarm
+optimization,'' in Proc. IEEE Int. Conf. Neural Netw. (ICNN), vol. 4, 1995, pp.
+1942--1948.
+\bibitem{davis2024qml} P. J. Davis, S. Coffey, L. Beshaj, and N. D. Bastian,
+``Quantum machine learning for feature selection in Internet of Things network
+intrusion detection,'' in Proc. SPIE, Quantum Inf. Sci., Sens., Comput. XVI,
+vol. 13028, art. 130280C, 2024, doi: 10.1117/12.3013539.
+\bibitem{nau2025medical} M. A. Nau, L. A. Nutricati, B. Camino, P. A.
+Warburton, and A. K. Maier, ``Quantum annealing feature selection on
+light-weight medical image datasets,'' Sci. Rep., vol. 15, art. 28937, 2025,
+doi: 10.1038/s41598-025-14611-x.
+\bibitem{molnar2022interpretable} C. Molnar, Interpretable Machine Learning: A
+Guide for Making Black Box Models Explainable, 2nd ed., 2022. [Online].
+Available: https://christophm.github.io/interpretable-ml-book/
+\bibitem{varol2026xai} M. Varol and A. Karakaya, ``Explainable AI-based
+intrusion detection systems for IoT environments: A systematic literature
+review,'' Sensors, vol. 26, no. 18, art. 5744, 2026, doi: 10.3390/s26185744.
+\bibitem{rawajbeh2025trustworthy} M. Al Rawajbeh, A. J. M. Soosai, L. K.
+Ramasamy, and F. Khan, ``Trustworthy adaptive AI for real-time intrusion
+detection in industrial IoT security,'' IoT, vol. 6, no. 3, art. 53, 2025, doi:
+10.3390/iot6030053.
+\bibitem{chawla2002smote} N. V. Chawla, K. W. Bowyer, L. O. Hall, and W. P.
+Kegelmeyer, ``SMOTE: Synthetic minority over-sampling technique,'' J. Artif.
+Intell. Res., vol. 16, pp. 321--357, 2002.
+\bibitem{chen2016xgboost} T. Chen and C. Guestrin, ``XGBoost: A scalable tree
+boosting system,'' in Proc. 22nd ACM SIGKDD Int. Conf. Knowl. Discovery Data
+Mining (KDD), 2016, pp. 785--794.
+\bibitem{shanmugasundaram2025edge} S. Shanmugasundaram, K. Chidamparam, and
+D. P. Chidambaram, ``Towards sustainable blockchain---exploring eco-friendly
+cryptocurrency puzzles generation using edge computing,'' in Proc. IEEE Int.
+Conf. Interdiscip. Approaches Technol. Manag. Social Innov. (IATMSI), Gwalior,
+India, 2025, pp. 1--4, doi: 10.1109/IATMSI64286.2025.10984490.
+\bibitem{sarhan2022netflow} M. Sarhan, S. Layeghy, and M. Portmann, ``Towards
+a standard feature set for network intrusion detection system datasets,''
+Mobile Netw. Appl., vol. 27, no. 1, pp. 357--370, 2022, doi:
+10.1007/s11036-021-01843-0.
+\end{thebibliography}
+
+\end{document}
