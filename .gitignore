@@ -20,6 +20,7 @@ __pycache__/
 
 # Virtual environments
 .venv/
+.venv313/
 venv/
 env/
 
@@ -39,3 +40,11 @@ Thumbs.db
 *.fdb_latexmk
 *.bbl
 *.blg
+.kaggle_run/
+
+# Paper build directory (pdflatex -output-directory=build)
+paper/build/
+
+# Conference admin documents (emails, reviews, CMT uploads): private.
+# Files already tracked under admin/raaicon2026 stay tracked until removed.
+admin/

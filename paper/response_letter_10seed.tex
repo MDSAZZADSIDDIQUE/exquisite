@@ -1,0 +1,271 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{parskip}
+\newenvironment{comment}{\par\color{black!70}\itshape}{\par}
+\newcommand{\resp}{\textbf{Response.} }
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Response to Reviewers}\\[4pt]
+IEEE ICCIT 2026 --- Paper ID 3551\\
+\emph{EXQUISITE: Explainable Quantum-Inspired Feature Selection for Lightweight
+Intrusion Detection in the Industrial Internet of Things}
+\end{center}
+
+We thank the reviewers for their careful reading and constructive comments.
+Below we answer each comment in turn. In the attached highlighted manuscript,
+added text is underlined in blue and removed text is struck through in red.
+Table~I (results by budget), Table~IV (edge cost), and Fig.~1 were replaced
+entirely with ten-seed results. Table~II and Section~V-C (control experiments
+on why the QUBO helps), Table~III (the $2^3$ ablation), and Section~V-F
+(cross-dataset transfer) are new. To stay within six pages, the class-count
+table is now one sentence, and the confusion-matrix figure and the per-class
+SHAP figure were removed. Section, table, and figure numbers refer to the
+revised manuscript.
+
+\textbf{Summary of the main change.} Following Reviewer~\#9, we reran all
+experiments with ten seeds instead of three and added paired significance
+tests. The extra seeds weakened our main claim, and the revised paper reports
+this openly. EXQUISITE remains the most accurate selector at small feature
+budgets, but it ties classical selectors from 15 features on and no longer
+claims overall superiority. To address the novelty concern (Reviewers~\#9
+and~\#10), we also added control experiments (Section~V-C, Table~II) that show
+\emph{why} the method works: the QUBO is a poor objective but a good generator
+of candidate feature subsets.
+
+\section*{Reviewer \#9}
+
+\begin{comment}
+1. The authors should conduct separate ablation experiments to quantify the
+individual contribution of each enhancement and further establish the
+methodological novelty of the proposed framework.
+\end{comment}
+\resp Done. We ran a full $2^3$ ablation: every on/off combination of the
+three enhancements, ten seeds each, on the same splits and classifier
+(Section~V-B, new Table~III). It separates the contributions clearly.
+Generate-and-select (choosing among many low-energy candidates on validation
+data) does most of the work: it improves macro-F1 at every budget up to $k=15$
+for all four relevance/redundancy choices, by $0.037$ on average at $k=15$.
+Hybrid relevance helps only at the smallest budgets ($k\le8$).
+Complementarity redundancy changes macro-F1 by at most $0.010$ once
+generate-and-select is on. Full EXQUISITE beats the standard mRMR-QUBO by
+$+0.044$ to $+0.094$ at $k=5$--$15$ (paired Wilcoxon $p=0.002$--$0.037$). We
+state these findings plainly, including that two of the three enhancements
+matter much less than the third. To establish the methodological novelty, we added control experiments
+(new Section~V-C, Table~II). We kept everything fixed except the source of the
+$40$ candidate subsets (same proxy model, proxy training rows, full validation
+split, and final XGBoost, ten seeds). The QUBO's candidates beat $40$ random
+subsets and GA/PSO limited to $40$ evaluations at every $k\le25$ (Holm
+$p\le0.018$). They also beat GA and PSO with their usual $154$ evaluations at
+$k=8$--$20$, and they beat subsets sampled from the same relevance scores
+without the QUBO's pairwise term at small budgets ($+0.059$ at $k=5$,
+significant; $+0.03$ at $k=8$ and $10$, not significant after correction). At
+the same time, among the $40$ candidates the QUBO energy does not predict
+accuracy (Spearman $-0.21$ to $+0.09$). The finding is that a quantum-inspired
+selector's value lies in the pool of candidates it generates, not in its
+energy minimum. A ``What is new here'' paragraph in Section~II states this and
+the precedents for the individual components. While preparing these controls
+we also corrected a statement in Section~III: GA and PSO had scored candidates
+on a $5{,}000$-row validation sample rather than the full split, and RFE uses
+no validation data. Rerunning GA and PSO on the full split changes their mean
+macro-F1 by at most $0.017$, so the conclusions stand.
+
+\begin{comment}
+2. Only three random seeds \ldots\ Additional independent runs, confidence
+intervals, and statistical significance tests are recommended.
+\end{comment}
+\resp Done, and this comment changed our conclusions. We reran the full
+experiment matrix (6 selectors $\times$ 7 budgets plus the all-features
+model) and the ablation with ten seeds instead of three. We now report means,
+standard deviations, and 95\% confidence intervals, and compare EXQUISITE with
+the best classical selector per seed using the paired Wilcoxon signed-rank test
+with Holm correction across budgets (Sections~IV and V-A, Table~I). The
+original three seeds give the same values in the new run (within $0.0005$), so
+every change comes from the seven added seeds. With ten seeds:
+\begin{itemize}[nosep]
+\item EXQUISITE is still the most accurate selector at $k=5$, $8$, and $10$
+($+0.031$, $+0.040$, $+0.015$). The gain at $k=8$ holds on all ten seeds and
+is significant after correction ($p=0.014$); the other two are not significant.
+\item From $k=15$ on, EXQUISITE ties the classical selectors. At $k=15$ the
+annealer returns a weak subset on three of ten seeds, so tree importance is
+ahead on average ($0.924$ vs.\ $0.919$, not significant).
+\item Our honesty gate therefore fails (win rate $0.43$ instead of $0.86$),
+and the paper no longer claims overall superiority or ``five fewer features
+than the best classical selector''. We added this to the abstract and
+conclusion: three seeds were not enough for a fair comparison.
+\end{itemize}
+
+\begin{comment}
+3. Latency increases slightly from 8.68 to 9.39~$\mu$s and model size from 3.41
+to 3.58~MB \ldots\ the claimed lightweight characteristics are not fully
+demonstrated.
+\end{comment}
+\resp The reviewer is right, and the revised paper says this directly. In
+Section~V-D we separate three kinds of cost and now measure the first one.
+(i) Data collection: a $15$-feature subset needs $73.4$ instead of $197.6$
+bytes per flow ($-63\%$) and $1.74$ instead of $5.16\,\mu$s of parsing per flow
+($-66\%$) (new rows in Table~IV). (ii) Inference latency and model size are
+unchanged; the paper explains why (the fixed XGBoost model's cost depends on
+its trees, not on the number of inputs) and claims no saving. (iii) Selection
+is a one-time offline cost of $7.0$~s. The abstract states that inference time
+does not change. The limitations (item~5) note that the collection saving is
+measured on a workstation, not as energy or bandwidth on a real gateway.
+
+\begin{comment}
+4. Single dataset \ldots\ cross-dataset generalization, temporal distribution
+shifts, unseen attack patterns \ldots\ seed sensitivity at larger budgets.
+\end{comment}
+\resp We added a cross-dataset experiment (new Section~V-F). We select
+features and train on one of two NetFlow IIoT datasets with a shared schema
+(NF-ToN-IoT-v2 and NF-BoT-IoT-v2~[27]) and test on the other without
+retuning: binary task, five seeds, $k\in\{5,10,15\}$. Within a dataset every
+selector scores $0.94$--$1.00$ macro-F1. Across datasets every selector
+collapses, including the all-features model ($0.34$--$0.59$), and EXQUISITE
+is neither better nor worse than the others. This agrees with~[13], which we
+cite. Seed sensitivity at larger budgets is now quantified directly: the
+annealer returns a weak subset on three of ten seeds at $k=15$ and two at
+$k=30$ (Section~V-A and limitations, item~2). Temporal shift and unseen attack
+types remain untested, and the limitations (item~4) say so.
+
+\begin{comment}
+5. The literature review should incorporate more recent studies from
+2024--2026 \ldots\ A more detailed comparison with recent hybrid
+feature-selection frameworks.
+\end{comment}
+\resp We added seven recent references (2024--2026) and one closely related
+2022 study, and discuss them in Section~II. They cover QUBO and
+quantum-annealing feature selection for IoT intrusion detection~[17], medical
+imaging~[18], and information retrieval with validation-based choice among
+annealer samples~[19]; QUBOs built from conditional and interaction
+information~[20]; a hybrid feature-selection lightweight IDS on
+Edge-IIoTset~[12]; cross-dataset generalization of lightweight IIoT
+detectors~[13]; SHAP-based IIoT detection~[23]; and a systematic review of
+explainable IoT intrusion detection~[22]. The ``What is new here'' paragraph
+states which parts of EXQUISITE have precedents in these works and what is
+new.
+
+\section*{Reviewer \#10}
+
+\begin{comment}
+(1) The manuscript lacks novelty. No significant contribution in the research
+field.
+\end{comment}
+\resp We took this comment seriously and checked our components against the
+literature. Two of them have precedents, and the revised paper says so
+(Section~II): our redundancy term is an interaction-information penalty, as
+in~[20], and choosing among annealer samples on validation data appears
+in~[19]. We therefore no longer present these components as new. Instead, the
+revised paper contributes new \emph{evidence} on where the value of a
+quantum-inspired feature selector lies, which no prior QUBO feature-selection
+study we know of provides:
+\begin{itemize}[nosep]
+\item \textbf{The most accurate and most robust selector at small budgets.}
+EXQUISITE is the most accurate of six selectors at $5$--$10$ features
+($+0.040$ at $k=8$, ten of ten seeds, Holm $p=0.014$). Over all $70$
+seed--budget runs it falls more than $0.02$ below the best classical selector
+in fewer runs ($10$) than any other method (model top-$k$ $12$, RFE $16$,
+GA $30$).
+\item \textbf{The QUBO as a prior over subsets, not an objective} (new control
+experiments, Section~V-C, Table~II). With every other part fixed, the QUBO's
+$40$ candidate subsets beat $40$ random subsets and $40$-evaluation GA/PSO at
+every budget up to $25$ features (ten seeds, Holm-corrected $p\le0.018$), and
+beat GA/PSO with nearly four times as many evaluations at $8$--$20$ features.
+Yet among those candidates the QUBO energy does not predict accuracy (Spearman
+$-0.21$ to $+0.09$). We also learned the objective from validation feedback,
+using a Bayesian pairwise surrogate whose samples are QUBOs (as in BOCS~[28])
+refined by Thompson sampling at the same $40$ evaluations, with the design
+fixed before any run. Started from QUBO candidates it stays close to EXQUISITE
+but does not beat it ($-0.007$, Wilcoxon $p=0.006$), because more search
+overfits the validation split. Started from random subsets, the same learner
+scores $0.031$ lower ($56$ of $70$ runs, $p<10^{-7}$). The value of the QUBO
+lies in the prior it places over subsets.
+\item \textbf{A fair benchmark.} At matched budgets over ten seeds, the
+standard mRMR-QUBO trails the best of five classical selectors at every budget
+(Section~V-B). Our honesty gate grants an advantage only under budget-matched,
+Pareto-based, multi-seed comparison. It rejected our own three-seed claim once
+ten seeds were run, which shows that the small-seed comparisons common in this
+area can be misleading.
+\end{itemize}
+The contribution list (end of Section~I) and the abstract were rewritten
+around these points.
+
+\begin{comment}
+(2) The references are too old.
+\end{comment}
+\resp We added seven references from 2024--2026 (see our response to
+Reviewer~\#9, comment~5). Older references are kept only where they are the
+original source of a method we use (e.g., mRMR, simulated annealing, SHAP,
+XGBoost).
+
+\section*{Reviewer \#21}
+
+\begin{comment}
+1. The contribution of the paper is not explained explicitly in the abstract
+\ldots\ the findings are not reflected.
+\end{comment}
+\resp The abstract has been rewritten in plain language. It now states the
+contributions (EXQUISITE as the most accurate and robust selector at small
+budgets, and the QUBO as a prior over subsets rather than an objective) and the
+main ten-seed findings: up to $+0.094$ macro-F1 over the standard QUBO; the
+most accurate selector at $5$--$10$ features (significant at $8$); ties from
+$15$ features on, so no overall superiority claim; $63\%$ less data collected
+per flow with no change in inference time; and no transfer across datasets.
+
+\begin{comment}
+2. The four points at the end of Section I are not written properly to
+highlight the contribution.
+\end{comment}
+\resp The four points have been rewritten. Each now opens with a short bold
+name and states one contribution and its evidence in one or two sentences.
+
+\begin{comment}
+3. The title of Table II is too long \ldots\ It could be explained inside the
+text body.
+\end{comment}
+\resp Done. The caption of the results table (now Table~I) is now one line, and its details (how
+the mean is taken, the all-features reference, the significance marks) are in
+the text of Section~V-A and a one-line table note. The figure captions have been shortened in the same way, and the class-count
+table is replaced by one sentence in Section~IV.
+
+\begin{comment}
+4. Only one workflow diagram is enough \ldots\ Unnecessary theoretical analysis
+with equations (without introducing their relevance) \ldots\ makes the paper
+confusing.
+\end{comment}
+\resp Algorithm~1 remains the single workflow description. In Section~III we
+removed the two equations for the expanded QUBO coefficients and replaced them
+with one sentence. Every remaining equation is now introduced by a sentence
+saying why it is needed and followed by a plain explanation of each term.
+
+\begin{comment}
+5. All the sentences of the result part are discrete/random and no sequence is
+found.
+\end{comment}
+\resp Section~V has been reorganized. It opens with a short roadmap and then
+answers six questions in order: accuracy at each budget (V-A), where the gain
+comes from (V-B, the ablation, moved forward from the end), why the QUBO helps
+(V-C, new), what the reduction saves (V-D), whether the chosen features make
+sense (V-E), and whether results transfer to other datasets (V-F). It closes with the limitations
+(V-G).
+
+\begin{comment}
+6. Figures 1 to 4 \ldots\ their description inside the text body does not match
+with the concept. It could be explained using simple plain text with few
+sentences.
+\end{comment}
+\resp Thank you; this comment led us to find real mismatches. Each figure is
+now described in plain sentences that first say how to read it and then what
+it shows. In particular, the old text listed \texttt{tcp.flags} as a selected
+feature and called all five unselected top-SHAP features low-importance. Both
+statements were wrong: \texttt{tcp.flags} was not selected, and the
+second-ranked feature (\texttt{http.request.method}) was not selected either.
+The revised Section~V-E describes Fig.~2 correctly and discusses that miss. To
+keep only the figures the argument needs and make room for the new control
+experiments, we removed the per-class SHAP figure and the confusion matrix. The caption of Fig.~1 now says correctly
+that the dot is the all-features model and the dashed line the Pareto
+frontier.
+
+\end{document}

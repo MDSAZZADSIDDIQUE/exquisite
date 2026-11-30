@@ -80,10 +80,21 @@ exquisite/
 │   ├── preprocessing.py SPLIT-FIRST, fit-on-train-only encoders/scaler/SMOTE
 │   ├── synthetic.py    Edge-IIoTset-like generator (for testing without the CSV)
 │   ├── selection/      qubo.py, qiea.py, baselines.py, common.py, registry.py
-│   ├── models.py train.py evaluate.py benchmark.py explain.py plots.py utils.py
-├── experiments/        run_full_matrix.py, run_cross_dataset.py (optional)
-├── results/            timestamped run dirs (metrics.csv, figures/, summary.json)
-└── tests/test_leakage.py
+│   └── models.py train.py evaluate.py benchmark.py explain.py plots.py utils.py
+├── experiments/
+│   ├── run_full_matrix.py     main selector x budget x seed matrix
+│   ├── run_cross_dataset.py   NetFlow transfer test (iccit_cross.py: ICCIT variant)
+│   ├── iccit_job.py           10-seed ICCIT rerun driver (Colab/Kaggle)
+│   ├── stats_report.py        CIs, Wilcoxon/Holm tests, ablation tables
+│   ├── telemetry.py           per-flow bytes/parse-time measurements
+│   ├── novelty_controls.py    candidate-source controls (+ novelty_report.py)
+│   └── closed_loop.py         learned-QUBO prior ablation (+ closed_loop_report.py)
+├── paper/              LaTeX sources, figures, response letters (see paper/README.md)
+│   └── ieee_template/  untouched IEEE conference template + IEEEtran bib styles
+├── admin/              conference emails, reviews, camera-ready uploads (gitignored)
+├── results/            run outputs (gitignored); logs/ holds long-run logs
+├── tests/              test_leakage.py, test_smoke.py
+└── run.sh / run.bat    one-command entry points
 ```
 
 ---
